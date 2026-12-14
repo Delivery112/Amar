@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>หลังบ้าน · อาม่า สุกี้หม่าล่า</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script>
+tailwind.config = { theme: { extend: { fontFamily: { sans: ['Kanit', 'sans-serif'] },
+  colors: { brand: { red: '#D32F2F', dark: '#7F0D12', green: '#06C755' } } } } };
+</script>
+<style>
+  body { font-family: 'Kanit', sans-serif; -webkit-tap-highlight-color: transparent; }
+  .no-scrollbar::-webkit-scrollbar { display: none; } .no-scrollbar { scrollbar-width: none; }
+  @keyframes flash { 0%, 100% { box-shadow: 0 0 0 0 rgba(211,47,47,0); } 50% { box-shadow: 0 0 0 6px rgba(211,47,47,.35); } }
+  .is-new { animation: flash 1.2s ease-in-out 4; }
+</style>
+</head>
+<body class="bg-gray-100 text-gray-800 min-h-screen">
+
+<!-- Login -->
+<section id="login" class="hidden min-h-screen flex items-center justify-center p-6">
+  <form id="login-form" class="bg-white w-full max-w-xs rounded-2xl shadow p-6 space-y-4 text-center">
+    <div class="text-4xl">🍲</div>
+    <h1 class="font-bold text-lg">หลังบ้าน อาม่า สุกี้หม่าล่า</h1>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="รหัส PIN"
+      class="w-full text-center text-2xl tracking-[0.4em] border-2 border-gray-200 rounded-xl py-3 focus:border-brand-red outline-none">
+    <p id="login-err" class="text-sm text-brand-red hidden"></p>
+    <button class="w-full bg-brand-red text-white font-bold py-3 rounded-xl">เข้าสู่ระบบ</button>
+  </form>
+</section>
+
+<!-- App -->
+<section id="app" class="hidden max-w-2xl mx-auto pb-24">
+  <header class="sticky top-0 z-20 bg-brand-dark text-white px-4 pt-3 pb-2 shadow" style="padding-top:max(.75rem,env(safe-area-inset-top))">
+    <div class="flex items-center gap-2">
+      <h1 class="font-bold text-lg flex-1">🍲 ออเดอร์อาม่า</h1>
+      <span id="sync" class="text-[11px] text-white/70"></span>
+      <button id="btn-refresh" class="bg-white/15 rounded-lg px-3 py-1 text-sm">↻</button>
+      <button id="btn-sound" class="bg-white/15 rounded-lg px-3 py-1 text-sm" title="เสียงแจ้งเตือน">🔇</button>
+    </div>
+    <div class="grid grid-cols-3 gap-2 mt-2 text-center">
+      <div class="bg-white/10 rounded-lg py-1"><div class="text-[11px] text-white/70">ออเดอร์วันนี้</div><div id="s-count" class="font-bold text-lg">-</div></div>
+      <div class="bg-white/10 rounded-lg py-1"><div class="text-[11px] text-white/70">ยอดขายวันนี้</div><div id="s-sales" class="font-bold text-lg">-</div></div>
+      <div class="bg-white/10 rounded-lg py-1"><div class="text-[11px] text-white/70">รอสลิป</div><div id="s-wait" class="font-bold text-lg">-</div></div>
+    </div>
+    <div id="tabs" class="flex gap-1.5 overflow-x-auto no-scrollbar mt-2 -mx-1 px-1"></div>
+  </header>
+
+  <div class="flex items-center gap-2 px-4 py-2 text-sm">
+    <span class="text-gray-500">ช่วงเวลา</span>
+    <select id="days" class="bg-white border border-gray-200 rounded-lg px-2 py-1">
+      <option value="1">วันนี้</option><option value="2" selected>2 วัน</option><option value="7">7 วัน</option><option value="31">30 วัน</option>
+    </select>
+    <input id="q" type="search" placeholder="ค้นหา ชื่อ/เบอร์/เลขออเดอร์" class="flex-1 min-w-0 bg-white border border-gray-200 rounded-lg px-2 py-1">
+  </div>
+
+  <p id="err" class="hidden mx-4 my-2 bg-red-50 border border-red-200 text-brand-red text-sm rounded-xl p-3"></p>
+  <div id="list" class="px-3 space-y-3"></div>
+  <p id="empty" class="hidden text-center text-gray-400 py-16">ไม่มีออเดอร์ในหมวดนี้</p>
+
+  <footer class="text-center text-[11px] text-gray-400 py-6">
+    อัปเดตอัตโนมัติทุก 20 วินาที · <button id="btn-logout" class="underline">ออกจากระบบ</button>
+  </footer>
+</section>
+
+<div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-sm px-4 py-2 rounded-full shadow-lg z-50"></div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycby4Q-eFcfP4aDb9o9xFqmT48kEXrjKvdTMjHWI6jQ57a87QGyCtNvcrMJDoaE43T-mz/exec';
+const REFRESH_MS = 20000;
+
+const STATUS = {
+  'รอสลิป':        { cls: 'bg-orange-100 text-orange-800 border-orange-300', next: 'ได้รับสลิปแล้ว', nextLabel: '✅ ได้รับสลิปแล้ว' },
+  'ได้รับสลิปแล้ว':  { cls: 'bg-yellow-100 text-yellow-800 border-yellow-300', next: 'กำลังทำอาหาร', nextLabel: '🍲 เริ่มทำอาหาร' },
+  'กำลังทำอาหาร':   { cls: 'bg-sky-100 text-sky-800 border-sky-300',          next: 'กำลังจัดส่ง',  nextLabel: '🛵 ออกไปส่ง' },
+  'กำลังจัดส่ง':    { cls: 'bg-violet-100 text-violet-800 border-violet-300', next: 'ส่งถึงแล้ว',   nextLabel: '🎉 ส่งถึงแล้ว' },
+  'ส่งถึงแล้ว':     { cls: 'bg-green-100 text-green-800 border-green-300' },
+  'ยกเลิก':        { cls: 'bg-gray-200 text-gray-600 border-gray-300' }
+};
+const TABS = [
+  { id: 'open', label: 'งานค้าง', test: s => s !== 'ส่งถึงแล้ว' && s !== 'ยกเลิก' },
+  { id: 'รอสลิป', label: 'รอสลิป' }, { id: 'ได้รับสลิปแล้ว', label: 'ได้สลิป' },
+  { id: 'กำลังทำอาหาร', label: 'กำลังทำ' }, { id: 'กำลังจัดส่ง', label: 'กำลังส่ง' },
+  { id: 'ส่งถึงแล้ว', label: 'ส่งแล้ว' }, { id: 'ยกเลิก', label: 'ยกเลิก' }, { id: 'all', label: 'ทั้งหมด', test: () => true }
+];
+
+const $ = id => document.getElementById(id);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const baht = n => '฿' + Number(n || 0).toLocaleString('th-TH');
+const fmt = (t, o) => new Intl.DateTimeFormat('th-TH', Object.assign({ timeZone: 'Asia/Bangkok' }, o)).format(new Date(t));
+const hhmm = t => fmt(t, { hour: '2-digit', minute: '2-digit' });
+const ddmm = t => fmt(t, { day: 'numeric', month: 'short' });
+const ymd = t => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date(t));
+
+let pin = '', orders = [], tab = 'open', known = null, timer = null, soundOn = false, busy = new Set();
+try { pin = localStorage.getItem('ama-admin-pin') || ''; soundOn = localStorage.getItem('ama-admin-sound') === '1'; } catch (e) {}
+
+async function api(body) {
+  // text/plain keeps it a "simple" request (Apps Script can't answer a CORS preflight)
+  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ pin }, body)) });
+  return r.json();
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 2200);
+}
+function showErr(msg) { $('err').textContent = msg; $('err').classList.toggle('hidden', !msg); }
+
+// ---------- login ----------
+$('login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  pin = $('pin').value.trim();
+  $('login-err').classList.add('hidden');
+  try {
+    const d = await api({ action: 'login' });
+    if (!d.ok) throw new Error(d.error === 'pin' ? 'รหัส PIN ไม่ถูกต้อง' : (d.error || 'เข้าสู่ระบบไม่ได้'));
+    try { localStorage.setItem('ama-admin-pin', pin); } catch (e) {}
+    start();
+  } catch (err) {
+    $('login-err').textContent = err.message === 'Failed to fetch' ? 'เชื่อมต่อระบบไม่ได้ ลองใหม่อีกครั้ง' : err.message;
+    $('login-err').classList.remove('hidden');
+  }
+});
+$('btn-logout').onclick = () => { try { localStorage.removeItem('ama-admin-pin'); } catch (e) {} location.reload(); };
+
+// ---------- data ----------
+async function load(silent) {
+  if (!silent) $('sync').textContent = 'กำลังโหลด…';
+  try {
+    const d = await api({ action: 'list', days: $('days').value });
+    if (!d.ok) {
+      if (d.error === 'pin') { try { localStorage.removeItem('ama-admin-pin'); } catch (e) {} location.reload(); return; }
+      throw new Error(d.error || 'โหลดไม่สำเร็จ');
+    }
+    const fresh = [];
+    if (known) d.orders.forEach(o => { if (!known.has(o.no)) fresh.push(o.no); });
+    known = new Set(d.orders.map(o => o.no));
+    orders = d.orders;
+    showErr('');
+    render(fresh);
+    $('sync').textContent = 'อัปเดต ' + hhmm(Date.now());
+    if (fresh.length) alertNew(fresh.length);
+  } catch (err) {
+    showErr('โหลดออเดอร์ไม่ได้: ' + (err.message === 'Failed to fetch' ? 'อินเทอร์เน็ตมีปัญหา' : err.message));
+    $('sync').textContent = '';
+  }
+}
+
+async function setStatus(no, status) {
+  if (busy.has(no)) return;
+  if (status === 'ยกเลิก' && !confirm('ยกเลิกออเดอร์ ' + no + ' ?')) return;
+  busy.add(no); render();
+  try {
+    const d = await api({ action: 'setStatus', no, status });
+    if (!d.ok) throw new Error(d.error || 'บันทึกไม่สำเร็จ');
+    const o = orders.find(x => x.no === no);
+    if (o) { o.status = status; o.updated = d.updated; }
+    toast(no + ' → ' + status);
+  } catch (err) {
+    toast('บันทึกไม่สำเร็จ: ' + err.message);
+  } finally {
+    busy.delete(no); render();
+  }
+}
+
+// ---------- render ----------
+function inTab(o, t) {
+  const def = TABS.find(x => x.id === t);
+  return def && def.test ? def.test(o.status) : o.status === t;
+}
+function render(fresh) {
+  fresh = fresh || [];
+  const q = $('q').value.trim().toLowerCase();
+  const today = ymd(Date.now());
+  const todays = orders.filter(o => ymd(o.time) === today && o.status !== 'ยกเลิก');
+  $('s-count').textContent = todays.length;
+  $('s-sales').textContent = baht(todays.reduce((a, o) => a + o.total, 0));
+  $('s-wait').textContent = orders.filter(o => o.status === 'รอสลิป').length;
+
+  $('tabs').innerHTML = TABS.map(t => {
+    const n = orders.filter(o => inTab(o, t.id)).length;
+    const on = t.id === tab;
+    return `<button data-tab="${esc(t.id)}" class="whitespace-nowrap text-sm px-3 py-1 rounded-full ${on ? 'bg-white text-brand-dark font-bold' : 'bg-white/15 text-white'}">${esc(t.label)} <span class="${on ? 'text-brand-red' : 'text-white/70'}">${n}</span></button>`;
+  }).join('');
+
+  const list = orders.filter(o => inTab(o, tab)).filter(o => !q ||
+    [o.no, o.name, o.phone, o.address, o.items].join(' ').toLowerCase().includes(q));
+  $('empty').classList.toggle('hidden', list.length > 0);
+  $('list').innerHTML = list.map(o => card(o, fresh.includes(o.no))).join('');
+}
+
+function card(o, isNew) {
+  const st = STATUS[o.status] || STATUS['รอสลิป'];
+  const b = busy.has(o.no);
+  const tel = String(o.phone || '').replace(/[^\d]/g, '');
+  const map = /^https:\/\/(www\.)?google\.com\/maps|^https:\/\/maps\.google\.com/.test(o.map) ? o.map : '';
+  const fromChat = o.note === 'มาจากข้อความแชต';
+  return `
+  <article class="bg-white rounded-2xl shadow-sm border ${isNew ? 'border-brand-red is-new' : 'border-gray-100'} overflow-hidden">
+    <div class="flex items-center gap-2 px-4 pt-3">
+      <div class="flex-1 min-w-0">
+        <div class="font-bold text-brand-dark truncate">${esc(o.no)} ${isNew ? '<span class="ml-1 text-[11px] bg-brand-red text-white px-1.5 py-0.5 rounded">ใหม่</span>' : ''}</div>
+        <div class="text-[12px] text-gray-500">${ddmm(o.time)} · ${hhmm(o.time)} น.${o.updated && o.updated !== o.time ? ' · อัปเดต ' + hhmm(o.updated) : ''}</div>
+      </div>
+      <span class="text-[12px] font-bold border px-2 py-1 rounded-full ${st.cls}">${esc(o.status)}</span>
+    </div>
+    <div class="px-4 py-3 space-y-2 text-[14px]">
+      ${o.name || tel ? `<div class="flex items-center gap-2"><span>👤 ${esc(o.name) || '-'}</span>${tel ? `<a href="tel:${tel}" class="ml-auto text-brand-green font-bold">📞 ${esc(o.phone)}</a>` : ''}</div>` : ''}
+      ${o.address ? `<div>📍 ${esc(o.address)}</div>` : ''}
+      ${map ? `<a href="${esc(map)}" target="_blank" rel="noopener" class="inline-block text-[13px] bg-gray-100 rounded-lg px-2 py-1">🗺️ เปิดแผนที่</a>` : ''}
+      <pre class="whitespace-pre-wrap font-sans text-[13px] bg-amber-50 border border-amber-100 rounded-xl p-2.5">${esc(o.items)}</pre>
+      ${o.note && !fromChat ? `<div class="text-[13px]">📝 ${esc(o.note)}</div>` : ''}
+      ${fromChat ? `<div class="text-[12px] text-orange-700">ⓘ ออเดอร์นี้มาจากข้อความแชต (ลูกค้าเปิดหน้าเว็บเวอร์ชันเก่า) ดูรายละเอียดเพิ่มในแชต</div>` : ''}
+      <div class="flex items-baseline justify-between pt-1">
+        <span class="text-[12px] text-gray-500">${o.shipping ? '🚚 ' + esc(o.shipping) : ''}</span>
+        <span class="text-xl font-bold text-brand-red">${baht(o.total)}</span>
+      </div>
+    </div>
+    <div class="flex gap-2 px-4 pb-3">
+      ${st.next ? `<button data-no="${esc(o.no)}" data-st="${esc(st.next)}" ${b ? 'disabled' : ''} class="flex-1 bg-brand-green text-white font-bold py-2.5 rounded-xl disabled:opacity-50">${b ? 'กำลังบันทึก…' : st.nextLabel}</button>` : ''}
+      <select data-no="${esc(o.no)}" ${b ? 'disabled' : ''} class="${st.next ? 'w-28' : 'flex-1'} bg-gray-100 rounded-xl px-2 py-2.5 text-[13px]">
+        <option value="">เปลี่ยนสถานะ…</option>
+        ${Object.keys(STATUS).filter(s => s !== o.status).map(s => `<option>${esc(s)}</option>`).join('')}
+      </select>
+    </div>
+  </article>`;
+}
+
+// ---------- events ----------
+$('tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; render(); } });
+$('list').addEventListener('click', e => { const b = e.target.closest('button[data-st]'); if (b) setStatus(b.dataset.no, b.dataset.st); });
+$('list').addEventListener('change', e => { const s = e.target.closest('select[data-no]'); if (s && s.value) setStatus(s.dataset.no, s.value); });
+$('q').addEventListener('input', () => render());
+$('days').addEventListener('change', () => { known = null; load(); });
+$('btn-refresh').onclick = () => load();
+$('btn-sound').onclick = () => {
+  soundOn = !soundOn;
+  try { localStorage.setItem('ama-admin-sound', soundOn ? '1' : '0'); } catch (e) {}
+  $('btn-sound').textContent = soundOn ? '🔔' : '🔇';
+  if (soundOn) beep();
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && pin) load(true); });
+
+// ---------- new-order alert ----------
+let audioCtx = null;
+function beep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25, 0.5].forEach(d => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.25, audioCtx.currentTime + d);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d + 0.2);
+      o.start(audioCtx.currentTime + d); o.stop(audioCtx.currentTime + d + 0.2);
+    });
+  } catch (e) {}
+}
+function alertNew(n) {
+  toast('🔔 ออเดอร์ใหม่ ' + n + ' รายการ');
+  if (soundOn) beep();
+  try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+  document.title = '(' + n + ') ออเดอร์ใหม่ · อาม่า';
+  setTimeout(() => { document.title = 'หลังบ้าน · อาม่า สุกี้หม่าล่า'; }, 8000);
+}
+
+function start() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('btn-sound').textContent = soundOn ? '🔔' : '🔇';
+  load();
+  clearInterval(timer);
+  timer = setInterval(() => { if (document.visibilityState === 'visible') load(true); }, REFRESH_MS);
+}
+
+if (pin) start(); else $('login').classList.remove('hidden');
+</script>
+</body>
+</html>
